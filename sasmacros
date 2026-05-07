@@ -1,1 +1,88 @@
 SAS MACROS
+
+%macro describe_table(lib=WORK, table=);
+
+    %if %quote(&table) = %then %do;
+        %put ERROR: Debes especificar el nombre de la tabla con el parámetro TABLE=;
+        %return;
+    %end;
+
+    /* 1. Metadata de columnas */
+    proc contents data=&lib..&table out=_contents_ noprint;
+    run;
+
+    proc sort data=_contents_;
+        by varnum;
+    run;
+
+    /* 2. Primera fila de la tabla */
+    data _first_row_;
+        set &lib..&table(obs=1);
+    run;
+
+    /* 3. Transponer la primera fila para tenerla en vertical */
+    proc transpose data=_first_row_ out=_first_t_(rename=(col1=ejemplo));
+    run;
+
+    /* 4. Unir metadata con el ejemplo */
+    proc sort data=_contents_;  by name; run;
+    proc sort data=_first_t_;   by _name_; run;
+
+    data _contents_full_;
+        merge _contents_(in=a rename=(name=_name_))
+              _first_t_(keep=_name_ ejemplo);
+        by _name_;
+        if a;
+        name = _name_;
+        drop _name_;
+    run;
+
+    proc sort data=_contents_full_;
+        by varnum;
+    run;
+
+    /* 5. Reporte en output */
+    title "Columnas, tipos y ejemplo de &lib..&table";
+
+    proc print data=_contents_full_ noobs label;
+        var name type length format label ejemplo;
+        label
+            name    = "Columna"
+            type    = "Tipo (1=Num, 2=Char)"
+            length  = "Longitud"
+            format  = "Formato"
+            label   = "Etiqueta"
+            ejemplo = "Ejemplo (fila 1)";
+    run;
+
+    title;
+
+    /* 6. Resumen en el log */
+    data _null_;
+        set _contents_full_ end=eof;
+        if _n_ = 1 then do;
+            put "====================================================";
+            put "  Tabla : &lib..&table";
+            put "====================================================";
+            put "  #   Columna              Tipo        Long  Ejemplo";
+            put "----------------------------------------------------";
+        end;
+
+        length tipo $12.;
+        if type = 1 then tipo = "Numeric";
+        else             tipo = "Character";
+
+        put "  " varnum 3. "  " name $-20. "  " tipo $-10. "  " length 4. "  " ejemplo;
+
+        if eof then do;
+            put "====================================================";
+            put "  Total de columnas: " _n_;
+            put "====================================================";
+        end;
+    run;
+
+    /* 7. Limpieza */
+    proc delete data=_contents_ _first_row_ _first_t_ _contents_full_;
+    run;
+
+%mend describe_table;
